@@ -3,6 +3,8 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/food_item.dart';
+import '../models/order_plan.dart';
+import '../utils/formatters.dart';
 import 'seed_items.dart';
 
 /// Owns the app's single SQLite database: creates the tables, seeds the
@@ -14,17 +16,21 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'osmows_planner.db';
-  static const int _dbVersion = 1;
+  // v1: food_items. v2: order_plans + order_plan_items.
+  static const int _dbVersion = 2;
 
   static const String foodItemsTable = 'food_items';
+  static const String orderPlansTable = 'order_plans';
+  static const String orderPlanItemsTable = 'order_plan_items';
 
   /// Bumped after every write so screens can listen and reload their data.
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
-  Database? _database;
+  Future<Database>? _database;
 
   /// Opens the database the first time it is needed, then reuses it.
-  Future<Database> get database async => _database ??= await _open();
+  /// The Future is cached so two screens asking at once share one open call.
+  Future<Database> get database => _database ??= _open();
 
   Future<Database> _open() async {
     final path = join(await getDatabasesPath(), _dbName);
@@ -33,6 +39,7 @@ class DatabaseHelper {
       version: _dbVersion,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
   }
 
@@ -40,6 +47,14 @@ class DatabaseHelper {
   Future<void> _onCreate(Database db, int version) async {
     await _createFoodItemsTable(db);
     await _seedFoodItems(db);
+    await _createOrderPlanTables(db);
+  }
+
+  /// Migrates an older install without losing its data.
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createOrderPlanTables(db);
+    }
   }
 
   Future<void> _createFoodItemsTable(Database db) async {
@@ -53,6 +68,33 @@ class DatabaseHelper {
     ''');
   }
 
+  /// One row per plan (one plan per date), plus one row per chosen item.
+  /// Deleting a plan cascades to its items; deleting a menu item only
+  /// clears the link, so old plans keep their copied name and cost.
+  Future<void> _createOrderPlanTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE $orderPlansTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plan_date TEXT NOT NULL UNIQUE,
+        target_cost REAL NOT NULL CHECK (target_cost > 0)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE $orderPlanItemsTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plan_id INTEGER NOT NULL
+          REFERENCES $orderPlansTable(id) ON DELETE CASCADE,
+        food_item_id INTEGER
+          REFERENCES $foodItemsTable(id) ON DELETE SET NULL,
+        item_name TEXT NOT NULL,
+        item_cost REAL NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_plan_items_plan ON $orderPlanItemsTable(plan_id)',
+    );
+  }
+
   /// Inserts all seed items in one batch so first launch stays fast.
   Future<void> _seedFoodItems(Database db) async {
     final batch = db.batch();
@@ -61,6 +103,9 @@ class DatabaseHelper {
     }
     await batch.commit(noResult: true);
   }
+
+  /// Tells listening screens that data changed.
+  void _notifyChanged() => changes.value++;
 
   // ---------------------------------------------------------------------------
   // Food items
@@ -71,5 +116,63 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query(foodItemsTable, orderBy: 'category, name');
     return rows.map(FoodItem.fromMap).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Order plans
+  // ---------------------------------------------------------------------------
+
+  /// Inserts a new plan, or updates it if [plan] already has an id.
+  /// The plan row and its item rows are written in one transaction, so a
+  /// failure never leaves a plan with half its items. Returns the plan id.
+  Future<int> saveOrderPlan(OrderPlan plan) async {
+    final db = await database;
+    final planId = await db.transaction((txn) async {
+      int id;
+      if (plan.id == null) {
+        id = await txn.insert(orderPlansTable, plan.toMap());
+      } else {
+        id = plan.id!;
+        await txn.update(
+          orderPlansTable,
+          plan.toMap(),
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        // Simplest correct update: replace the item rows.
+        await txn.delete(orderPlanItemsTable, where: 'plan_id = ?', whereArgs: [id]);
+      }
+      final batch = txn.batch();
+      for (final item in plan.items) {
+        batch.insert(orderPlanItemsTable, item.toMap(id));
+      }
+      await batch.commit(noResult: true);
+      return id;
+    });
+    _notifyChanged();
+    return planId;
+  }
+
+  /// Returns the plan saved for [date], or null if there isn't one.
+  Future<OrderPlan?> getOrderPlanByDate(DateTime date) async {
+    final db = await database;
+    final rows = await db.query(
+      orderPlansTable,
+      where: 'plan_date = ?',
+      whereArgs: [toDateKey(date)],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return OrderPlan.fromMap(rows.first, await _getPlanItems(db, rows.first['id'] as int));
+  }
+
+  Future<List<OrderPlanItem>> _getPlanItems(DatabaseExecutor db, int planId) async {
+    final rows = await db.query(
+      orderPlanItemsTable,
+      where: 'plan_id = ?',
+      whereArgs: [planId],
+      orderBy: 'id',
+    );
+    return rows.map(OrderPlanItem.fromMap).toList();
   }
 }

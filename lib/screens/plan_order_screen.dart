@@ -3,12 +3,13 @@ import 'package:flutter/services.dart';
 
 import '../data/database_helper.dart';
 import '../models/food_item.dart';
+import '../models/order_plan.dart';
 import '../theme/app_theme.dart';
 import '../utils/budget.dart';
 import '../utils/formatters.dart';
 
-/// Plan tab: the user enters a daily target cost, picks a date, and ticks
-/// menu items. An item can't be added if it would push the total over target.
+/// Plan tab: the user enters a daily target cost, picks a date, ticks menu
+/// items (never going over the target), and saves them as an order plan.
 class PlanOrderScreen extends StatefulWidget {
   const PlanOrderScreen({super.key});
 
@@ -24,6 +25,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   final Set<int> _selectedIds = {};
   DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
   bool _loading = true;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -102,6 +104,68 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
 
   void _clearSelection() => setState(_selectedIds.clear);
 
+  bool get _canSave =>
+      !_saving && _target != null && _selectedIds.isNotEmpty && !_isOverTarget;
+
+  /// Saves the selection as the order plan for the chosen date. If a plan
+  /// already exists for that date, asks before replacing it.
+  Future<void> _savePlan() async {
+    final target = _target;
+    if (target == null || _selectedIds.isEmpty || _isOverTarget) return;
+
+    setState(() => _saving = true);
+    try {
+      final existing = await _db.getOrderPlanByDate(_selectedDate);
+      if (!mounted) return;
+      if (existing != null && !await _confirmReplace(existing)) return;
+
+      final plan = OrderPlan(
+        id: existing?.id,
+        date: _selectedDate,
+        targetCost: target,
+        items: _selectedItems.map(OrderPlanItem.fromFoodItem).toList(),
+      );
+      await _db.saveOrderPlan(plan);
+      if (!mounted) return;
+
+      _showMessage(
+        'Order plan saved for ${formatDisplayDate(_selectedDate)} '
+        '(${formatMoney(plan.totalCost)}).',
+      );
+      setState(_selectedIds.clear);
+    } catch (error) {
+      if (mounted) _showMessage('Could not save the plan: $error', isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Asks whether to overwrite the plan already saved for this date.
+  Future<bool> _confirmReplace(OrderPlan existing) async {
+    final replace = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Replace existing plan?'),
+        content: Text(
+          'There is already a plan for ${formatDisplayDate(existing.date)} '
+          'with ${existing.items.length} item(s) totalling '
+          '${formatMoney(existing.totalCost)}. Replace it?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    );
+    return replace ?? false;
+  }
+
   void _showMessage(String text, {bool isError = false}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -129,7 +193,31 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
         ),
         const Divider(height: 1),
         Expanded(child: _buildMenuList()),
+        _buildSaveBar(),
       ],
+    );
+  }
+
+  /// Bottom button that saves the current selection.
+  Widget _buildSaveBar() {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _canSave ? _savePlan : null,
+            icon: _saving
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save),
+            label: const Text('Save order plan'),
+          ),
+        ),
+      ),
     );
   }
 
@@ -169,7 +257,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   Widget _buildMenuList() {
     final target = _target;
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 96),
+      padding: const EdgeInsets.only(bottom: 8),
       itemCount: _menu.length,
       itemBuilder: (context, index) {
         final item = _menu[index];

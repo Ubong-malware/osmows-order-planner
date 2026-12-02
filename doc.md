@@ -16,24 +16,27 @@ target cost, pick a date, choose menu items without going over budget, and save/
 - `lib/widgets/brand_logo.dart` — logo badge + header
 - `lib/screens/home_screen.dart` — bottom-nav shell (Plan / Orders / Menu)
 - `lib/models/food_item.dart` — `FoodItem` + map conversion
+- `lib/models/order_plan.dart` — `OrderPlan` + `OrderPlanItem` (name/cost copied at save time)
 - `lib/data/database_helper.dart` — singleton SQLite helper, schema, seeding, queries, `changes` notifier
 - `lib/data/seed_items.dart` — 23 seeded menu items + category list
 - `lib/utils/formatters.dart` — money + date formatting, yyyy-MM-dd date keys
 - `lib/utils/budget.dart` — cent rounding, `fitsBudget`, target parsing
-- `lib/screens/plan_order_screen.dart` — Plan tab: target, date picker, budget-capped selection
+- `lib/screens/plan_order_screen.dart` — Plan tab: target, date picker, budget-capped selection, save (asks before replacing)
 - `lib/screens/menu_screen.dart` — Menu tab (items + costs by category)
-- `test/widget_test.dart` — brand/theme tests · `test/food_item_test.dart` — model + seed tests · `test/budget_test.dart`
+- `test/widget_test.dart` — brand/theme tests · `test/food_item_test.dart` — model + seed tests · `test/budget_test.dart` · `test/order_plan_test.dart`
 
 ## Current status
-- ✅ Done: Base project + theme; SQLite DB seeded with 23 items; Menu tab; Plan tab with budget-capped selection
+- ✅ Done: Base project + theme; SQLite DB seeded with 23 items; Menu tab; Plan tab with budget-capped selection; save plan (DB v2)
 - 🔄 In progress: —
-- ⏭️ Next: Save the selected items + date + target as an order plan (new tables, DB v2)
+- ⏭️ Next: Orders tab — query the plan for a date + list all plans, newest date first
 
 ## Decisions
 - 2026-12-01: sqflite over Firestore — local, no account setup, seeds on first launch
 - 2026-12-01: Seed inside `onCreate` — runs exactly once after install, as the spec requires
 - 2026-12-01: `ValueNotifier changes` on the DB helper — screens reload after any write without a state-management package
 - 2026-12-01: Budget maths rounds to cents — avoids 0.1+0.2 style float errors at the limit
+- 2026-12-01: One plan per date (UNIQUE plan_date); saving onto a taken date asks to replace
+- 2026-12-01: Plan items copy name + cost — old plans stay correct after menu edits/deletes
 - 2026-12-01: IndexedStack for tabs — keeps the plan in progress when switching tabs
 
 ## Known issues / gotchas
@@ -43,3 +46,4 @@ target cost, pick a date, choose menu items without going over budget, and save/
 - 2026-12-01: Base project + Osmow's theme.
 - 2026-12-01: Database + seeded menu.
 - 2026-12-01: Target cost, date, budget-capped selection.
+- 2026-12-01: Save order plans.
