@@ -183,6 +183,13 @@ class DatabaseHelper {
     return planId;
   }
 
+  /// Deletes a plan; its item rows are removed by ON DELETE CASCADE.
+  Future<void> deleteOrderPlan(int id) async {
+    final db = await database;
+    await db.delete(orderPlansTable, where: 'id = ?', whereArgs: [id]);
+    _notifyChanged();
+  }
+
   /// Returns the plan saved for [date], or null if there isn't one.
   Future<OrderPlan?> getOrderPlanByDate(DateTime date) async {
     final db = await database;

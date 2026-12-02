@@ -4,9 +4,10 @@ import '../data/database_helper.dart';
 import '../models/order_plan.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import 'plan_order_screen.dart';
 
-/// Orders tab: look up the plan for one date, and browse every saved plan
-/// sorted by date, newest first.
+/// Orders tab: look up the plan for one date, browse every saved plan
+/// sorted by date (newest first), and edit or delete plans.
 class OrderPlansScreen extends StatefulWidget {
   const OrderPlansScreen({super.key});
 
@@ -71,6 +72,54 @@ class _OrderPlansScreenState extends State<OrderPlansScreen> {
     });
   }
 
+  /// Opens the plan screen in edit mode for [plan].
+  Future<void> _editPlan(OrderPlan plan) async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text('Edit ${formatDisplayDate(plan.date)}')),
+          body: PlanOrderScreen(existingPlan: plan),
+        ),
+      ),
+    );
+    if (updated == true) _showMessage('Order plan updated.');
+  }
+
+  /// Asks for confirmation, then deletes [plan] and its items.
+  Future<void> _deletePlan(OrderPlan plan) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete order plan?'),
+        content: Text(
+          'The plan for ${formatDisplayDate(plan.date)} '
+          '(${formatMoney(plan.totalCost)}) will be removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _db.deleteOrderPlan(plan.id!);
+    _showMessage('Order plan deleted.');
+  }
+
+  void _showMessage(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
   void _clearQuery() => setState(() {
         _queryDate = null;
         _queryResult = null;
@@ -129,7 +178,7 @@ class _OrderPlansScreenState extends State<OrderPlansScreen> {
             child: Center(child: Text('No order plans saved yet.')),
           )
         else
-          ..._plans.map((plan) => OrderPlanCard(plan: plan)),
+          ..._plans.map(_buildCard),
       ],
     );
   }
@@ -147,7 +196,17 @@ class _OrderPlansScreenState extends State<OrderPlansScreen> {
         ),
       );
     }
-    return OrderPlanCard(plan: result, initiallyExpanded: true, highlighted: true);
+    return _buildCard(result, highlighted: true);
+  }
+
+  Widget _buildCard(OrderPlan plan, {bool highlighted = false}) {
+    return OrderPlanCard(
+      plan: plan,
+      initiallyExpanded: highlighted,
+      highlighted: highlighted,
+      onEdit: () => _editPlan(plan),
+      onDelete: () => _deletePlan(plan),
+    );
   }
 }
 
@@ -158,11 +217,15 @@ class OrderPlanCard extends StatelessWidget {
     required this.plan,
     this.initiallyExpanded = false,
     this.highlighted = false,
+    this.onEdit,
+    this.onDelete,
   });
 
   final OrderPlan plan;
   final bool initiallyExpanded;
   final bool highlighted;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -190,6 +253,21 @@ class OrderPlanCard extends StatelessWidget {
               title: Text(item.name),
               trailing: Text(formatMoney(item.cost)),
             ),
+          OverflowBar(
+            alignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit),
+                label: const Text('Edit'),
+              ),
+              TextButton.icon(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete'),
+              ),
+            ],
+          ),
         ],
       ),
     );

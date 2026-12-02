@@ -10,8 +10,12 @@ import '../utils/formatters.dart';
 
 /// Plan tab: the user enters a daily target cost, picks a date, ticks menu
 /// items (never going over the target), and saves them as an order plan.
+/// When [existingPlan] is given, the screen edits that plan instead.
 class PlanOrderScreen extends StatefulWidget {
-  const PlanOrderScreen({super.key});
+  const PlanOrderScreen({super.key, this.existingPlan});
+
+  /// Plan being edited, or null when creating a new one.
+  final OrderPlan? existingPlan;
 
   @override
   State<PlanOrderScreen> createState() => _PlanOrderScreenState();
@@ -26,10 +30,18 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
   bool _loading = true;
   bool _saving = false;
+  bool _prefilled = false;
+
+  bool get _isEditing => widget.existingPlan != null;
 
   @override
   void initState() {
     super.initState();
+    final plan = widget.existingPlan;
+    if (plan != null) {
+      _targetController.text = plan.targetCost.toStringAsFixed(2);
+      _selectedDate = plan.date;
+    }
     _db.changes.addListener(_loadMenu);
     _loadMenu();
   }
@@ -50,6 +62,27 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
       _selectedIds.removeWhere((id) => !items.any((item) => item.id == id));
       _loading = false;
     });
+    _prefillFromExistingPlan();
+  }
+
+  /// In edit mode, ticks the plan's items once the menu has loaded.
+  /// Items deleted from the menu since saving can't be re-selected.
+  void _prefillFromExistingPlan() {
+    final plan = widget.existingPlan;
+    if (plan == null || _prefilled) return;
+    _prefilled = true;
+
+    final menuIds = _menu.map((item) => item.id).toSet();
+    final ids = plan.items
+        .map((item) => item.foodItemId)
+        .whereType<int>()
+        .where(menuIds.contains);
+    setState(() => _selectedIds.addAll(ids));
+
+    final missing = plan.items.length - ids.length;
+    if (missing > 0) {
+      _showMessage('$missing item(s) in this plan are no longer on the menu and were removed.');
+    }
   }
 
   double? get _target => parseTargetCost(_targetController.text);
@@ -107,20 +140,27 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   bool get _canSave =>
       !_saving && _target != null && _selectedIds.isNotEmpty && !_isOverTarget;
 
-  /// Saves the selection as the order plan for the chosen date. If a plan
-  /// already exists for that date, asks before replacing it.
+  /// Saves the selection as the order plan for the chosen date. If a
+  /// different plan already exists for that date, asks before replacing it.
+  /// In edit mode the existing plan is updated and the screen closes.
   Future<void> _savePlan() async {
     final target = _target;
     if (target == null || _selectedIds.isEmpty || _isOverTarget) return;
 
     setState(() => _saving = true);
     try {
+      final editingId = widget.existingPlan?.id;
       final existing = await _db.getOrderPlanByDate(_selectedDate);
       if (!mounted) return;
-      if (existing != null && !await _confirmReplace(existing)) return;
+      if (existing != null && existing.id != editingId) {
+        if (!await _confirmReplace(existing)) return;
+        // Editing and moved onto another plan's date: remove that plan
+        // first so the UNIQUE date constraint holds.
+        if (editingId != null) await _db.deleteOrderPlan(existing.id!);
+      }
 
       final plan = OrderPlan(
-        id: existing?.id,
+        id: editingId ?? existing?.id,
         date: _selectedDate,
         targetCost: target,
         items: _selectedItems.map(OrderPlanItem.fromFoodItem).toList(),
@@ -128,6 +168,10 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
       await _db.saveOrderPlan(plan);
       if (!mounted) return;
 
+      if (_isEditing) {
+        Navigator.pop(context, true);
+        return;
+      }
       _showMessage(
         'Order plan saved for ${formatDisplayDate(_selectedDate)} '
         '(${formatMoney(plan.totalCost)}).',
@@ -214,7 +258,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.save),
-            label: const Text('Save order plan'),
+            label: Text(_isEditing ? 'Update order plan' : 'Save order plan'),
           ),
         ),
       ),
