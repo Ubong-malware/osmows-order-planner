@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/brand_logo.dart';
+import 'menu_screen.dart';
 
 /// Main shell: an app bar plus bottom navigation between Plan, Orders and Menu.
 class HomeScreen extends StatefulWidget {
@@ -20,7 +21,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<Widget> _pages = const [
     _PlaceholderPage(label: 'Order planning coming soon'),
     _PlaceholderPage(label: 'Saved order plans coming soon'),
-    _PlaceholderPage(label: 'Menu coming soon'),
+    MenuScreen(),
   ];
 
   @override
