@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
 import '../widgets/brand_logo.dart';
 import 'menu_screen.dart';
+import 'order_plans_screen.dart';
 import 'plan_order_screen.dart';
 
 /// Main shell: an app bar plus bottom navigation between Plan, Orders and Menu.
@@ -21,7 +21,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // IndexedStack keeps each tab's state when the user switches tabs.
   final List<Widget> _pages = const [
     PlanOrderScreen(),
-    _PlaceholderPage(label: 'Saved order plans coming soon'),
+    OrderPlansScreen(),
     MenuScreen(),
   ];
 
@@ -57,25 +57,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Temporary page shown until each tab's feature is built.
-class _PlaceholderPage extends StatelessWidget {
-  const _PlaceholderPage({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      children: [
-        const BrandHeader(),
-        Center(
-          child: Text(label, style: const TextStyle(color: AppTheme.charcoal)),
-        ),
-      ],
     );
   }
 }

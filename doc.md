@@ -22,13 +22,15 @@ target cost, pick a date, choose menu items without going over budget, and save/
 - `lib/utils/formatters.dart` — money + date formatting, yyyy-MM-dd date keys
 - `lib/utils/budget.dart` — cent rounding, `fitsBudget`, target parsing
 - `lib/screens/plan_order_screen.dart` — Plan tab: target, date picker, budget-capped selection, save (asks before replacing)
-- `lib/screens/menu_screen.dart` — Menu tab (items + costs by category)
+- `lib/widgets/food_item_dialog.dart` — add/edit food item form (name, cost, category chips)
+- `lib/screens/order_plans_screen.dart` — Orders tab: query by date (found / not found) + all plans, date DESC; `OrderPlanCard`
+- `lib/screens/menu_screen.dart` — Menu tab: items + costs by category; add (FAB), edit (tap), delete (bin icon)
 - `test/widget_test.dart` — brand/theme tests · `test/food_item_test.dart` — model + seed tests · `test/budget_test.dart` · `test/order_plan_test.dart`
 
 ## Current status
-- ✅ Done: Base project + theme; SQLite DB seeded with 23 items; Menu tab; Plan tab with budget-capped selection; save plan (DB v2)
+- ✅ Done: Base project + theme; SQLite DB seeded with 23 items; Menu tab; Plan tab with budget-capped selection; save plan (DB v2); Orders tab query + list; food item add/update/delete
 - 🔄 In progress: —
-- ⏭️ Next: Orders tab — query the plan for a date + list all plans, newest date first
+- ⏭️ Next: Update and delete order plans from the Orders tab
 
 ## Decisions
 - 2026-12-01: sqflite over Firestore — local, no account setup, seeds on first launch
@@ -37,6 +39,7 @@ target cost, pick a date, choose menu items without going over budget, and save/
 - 2026-12-01: Budget maths rounds to cents — avoids 0.1+0.2 style float errors at the limit
 - 2026-12-01: One plan per date (UNIQUE plan_date); saving onto a taken date asks to replace
 - 2026-12-01: Plan items copy name + cost — old plans stay correct after menu edits/deletes
+- 2026-12-01: Dates stored as yyyy-MM-dd text — `ORDER BY plan_date DESC` sorts correctly
 - 2026-12-01: IndexedStack for tabs — keeps the plan in progress when switching tabs
 
 ## Known issues / gotchas
@@ -47,3 +50,5 @@ target cost, pick a date, choose menu items without going over budget, and save/
 - 2026-12-01: Database + seeded menu.
 - 2026-12-01: Target cost, date, budget-capped selection.
 - 2026-12-01: Save order plans.
+- 2026-12-01: Query plan by date + list of plans.
+- 2026-12-01: Food item add/update/delete.

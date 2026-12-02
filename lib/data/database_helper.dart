@@ -118,6 +118,36 @@ class DatabaseHelper {
     return rows.map(FoodItem.fromMap).toList();
   }
 
+  /// Adds a new menu item and returns its id.
+  /// Throws a [DatabaseException] if the name is already used.
+  Future<int> insertFoodItem(FoodItem item) async {
+    final db = await database;
+    final id = await db.insert(foodItemsTable, item.toMap()..remove('id'));
+    _notifyChanged();
+    return id;
+  }
+
+  /// Saves changes to an existing menu item. Already-saved plans keep the
+  /// name and cost they were saved with.
+  Future<void> updateFoodItem(FoodItem item) async {
+    final db = await database;
+    await db.update(
+      foodItemsTable,
+      item.toMap(),
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    _notifyChanged();
+  }
+
+  /// Removes a menu item. Plans that used it keep their copied line
+  /// (the foreign key is set to NULL instead of deleting plan rows).
+  Future<void> deleteFoodItem(int id) async {
+    final db = await database;
+    await db.delete(foodItemsTable, where: 'id = ?', whereArgs: [id]);
+    _notifyChanged();
+  }
+
   // ---------------------------------------------------------------------------
   // Order plans
   // ---------------------------------------------------------------------------
@@ -164,6 +194,25 @@ class DatabaseHelper {
     );
     if (rows.isEmpty) return null;
     return OrderPlan.fromMap(rows.first, await _getPlanItems(db, rows.first['id'] as int));
+  }
+
+  /// Returns every saved plan, newest date first, each with its items.
+  Future<List<OrderPlan>> getOrderPlans() async {
+    final db = await database;
+    final planRows = await db.query(orderPlansTable, orderBy: 'plan_date DESC');
+    if (planRows.isEmpty) return [];
+
+    // Load all item rows in one query, then group them by plan id.
+    final itemRows = await db.query(orderPlanItemsTable, orderBy: 'id');
+    final itemsByPlan = <int, List<OrderPlanItem>>{};
+    for (final row in itemRows) {
+      itemsByPlan
+          .putIfAbsent(row['plan_id'] as int, () => [])
+          .add(OrderPlanItem.fromMap(row));
+    }
+    return planRows
+        .map((row) => OrderPlan.fromMap(row, itemsByPlan[row['id'] as int] ?? []))
+        .toList();
   }
 
   Future<List<OrderPlanItem>> _getPlanItems(DatabaseExecutor db, int planId) async {
