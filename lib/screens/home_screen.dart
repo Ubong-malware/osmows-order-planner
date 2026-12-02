@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_logo.dart';
 import 'menu_screen.dart';
+import 'plan_order_screen.dart';
 
 /// Main shell: an app bar plus bottom navigation between Plan, Orders and Menu.
 class HomeScreen extends StatefulWidget {
@@ -19,7 +20,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // IndexedStack keeps each tab's state when the user switches tabs.
   final List<Widget> _pages = const [
-    _PlaceholderPage(label: 'Order planning coming soon'),
+    PlanOrderScreen(),
     _PlaceholderPage(label: 'Saved order plans coming soon'),
     MenuScreen(),
   ];
